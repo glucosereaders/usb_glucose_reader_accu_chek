@@ -5,7 +5,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(FetchContent)
-set(LIBUSB_INSTALL_TARGETS OFF)
+set(LIBUSB_INSTALL_TARGETS OFF CACHE BOOL "" FORCE)
+set(LIBUSB_ENABLE_UDEV OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
         libusb
         GIT_REPOSITORY https://github.com/libusb/libusb-cmake.git
