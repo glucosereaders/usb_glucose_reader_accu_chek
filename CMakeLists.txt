@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(read_accu_chek_guide_me_linux_cpp LANGUAGES C CXX)
+project(usb_glucose_reader_accu_chek LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,7 +10,7 @@ set(LIBUSB_ENABLE_UDEV OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
         libusb
         GIT_REPOSITORY https://github.com/libusb/libusb-cmake.git
-        GIT_TAG main
+        GIT_TAG        main
 )
 FetchContent_Declare(
         argh
@@ -20,9 +20,9 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(libusb argh)
 
-add_executable(read_accu_chek_guide_me_linux_cpp main.cpp)
+add_executable(usb_glucose_reader_accu_chek main.cpp)
 
-target_sources(read_accu_chek_guide_me_linux_cpp
+target_sources(usb_glucose_reader_accu_chek
         PUBLIC
         FILE_SET CXX_MODULES FILES
         PHD_20601.ixx
@@ -32,4 +32,4 @@ target_sources(read_accu_chek_guide_me_linux_cpp
         PHD_10417.ixx
 )
 
-target_link_libraries(read_accu_chek_guide_me_linux_cpp PRIVATE libusb::usb-1.0 argh)
+target_link_libraries(usb_glucose_reader_accu_chek PRIVATE libusb::usb-1.0 argh)
