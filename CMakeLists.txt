@@ -11,7 +11,13 @@ FetchContent_Declare(
         GIT_REPOSITORY https://github.com/libusb/libusb-cmake.git
         GIT_TAG main
 )
-FetchContent_MakeAvailable(libusb)
+FetchContent_Declare(
+        argh
+        GIT_REPOSITORY https://github.com/adishavit/argh.git
+        GIT_TAG        master
+)
+
+FetchContent_MakeAvailable(libusb argh)
 
 add_executable(read_accu_chek_guide_me_linux_cpp main.cpp)
 
@@ -25,4 +31,4 @@ target_sources(read_accu_chek_guide_me_linux_cpp
         PHD_10417.ixx
 )
 
-target_link_libraries(read_accu_chek_guide_me_linux_cpp PRIVATE libusb::usb-1.0)
+target_link_libraries(read_accu_chek_guide_me_linux_cpp PRIVATE libusb::usb-1.0 argh)

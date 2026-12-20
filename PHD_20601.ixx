@@ -4,6 +4,7 @@ module;
 
 #include <bitset>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <format>
 #include <iomanip>
@@ -512,6 +513,17 @@ export namespace PHD_20601 {
         }
 
         [[nodiscard]] static std::optional<AarqApdu> from_bytes(std::span<const std::uint8_t> buffer) {
+            // Fixed fields through the option-list header require at least 46 bytes.
+            if (buffer.size() < 46 || buffer[0] != 0xe2 || buffer[1] != 0x00 ||
+                (static_cast<std::size_t>((buffer[2] << 8) | buffer[3]) + 4 != buffer.size())) {
+                return std::nullopt;
+            }
+            const auto read_u32 = [&buffer](std::size_t offset) {
+                return (static_cast<std::uint32_t>(buffer[offset]) << 24) |
+                       (static_cast<std::uint32_t>(buffer[offset + 1]) << 16) |
+                       (static_cast<std::uint32_t>(buffer[offset + 2]) << 8) |
+                       static_cast<std::uint32_t>(buffer[offset + 3]);
+            };
             // Check packet / buffer length
             // if (buffer.size() < 4) {
             //     return std::nullopt;
@@ -552,7 +564,7 @@ export namespace PHD_20601 {
             //     std::cerr << "Association version not supported" << '\n';
             //     return std::nullopt;
             // }
-            apdu.association_version = AssociationVersion::Version1;
+            apdu.association_version = static_cast<AssociationVersion>(read_u32(4));
 
             // DataProtoList
             // Expected SEQUENCE OF DataProto with count = 1 and length = remainder of buffer
@@ -582,6 +594,10 @@ export namespace PHD_20601 {
 
             // data-proto-id INT-U16
             std::uint16_t data_proto_id_val = buffer[12] << 8 | buffer[13];
+
+            if (data_proto_id_val != static_cast<std::uint16_t>(DataProtoId::DataProtoId20601)) {
+                return std::nullopt;
+            }
 
             // if (data_proto_id_val != static_cast<std::uint16_t>(DataProtoId::DataProtoId20601)) {
             //     std::cerr << "Data protocol ID not supported: " << data_proto_id_val << '\n';
@@ -622,13 +638,17 @@ export namespace PHD_20601 {
             //     return std::nullopt;
             // }
 
-            apdu.phd.protocol_version = ProtocolVersion::Version1;
+            apdu.phd.protocol_version = static_cast<ProtocolVersion>(read_u32(16));
 
             // EncodingRules
             // BITS-16, only 3 MSBs are used
 
             std::uint8_t first = buffer[20];
             std::uint8_t second = buffer[21];
+
+            if ((first & 0x1f) != 0 || second != 0) {
+                return std::nullopt;
+            }
 
             // // Ensure lower 5 bits are 0 on first byte
             // if ((first & 0x1F) != 0) {
@@ -659,7 +679,7 @@ export namespace PHD_20601 {
             //     std::cerr << "Nomenclature version not supported: " << nomenclature_version_str << '\n';
             //     return std::nullopt;
             // }
-            std::uint32_t nomenclature_version = buffer[22] << 24 | buffer[23] << 16 | buffer[24] << 8 | buffer[25];
+            std::uint32_t nomenclature_version = read_u32(22);
             apdu.phd.nomenclature_version = static_cast<NomenclatureVersion>(nomenclature_version);
 
             // FunctionalUnits
@@ -676,6 +696,9 @@ export namespace PHD_20601 {
             //     return std::nullopt;
             // }
 
+            if ((buffer[26] & 0x1f) != 0 || buffer[27] != 0 || buffer[28] != 0 || buffer[29] != 0) {
+                return std::nullopt;
+            }
             apdu.phd.functional_units = helpers::reverse_bits(buffer[26]);
             // ignores remaining bytes completely - no point in validating?
 
@@ -693,7 +716,7 @@ export namespace PHD_20601 {
             //     std::cerr << "System type not supported: " << system_type << '\n';
             //     return std::nullopt;
             // }
-            std::uint32_t system_type = buffer[30] << 24 | buffer[31] << 16 | buffer[32] << 8 | buffer[34];
+            std::uint32_t system_type = read_u32(30);
             apdu.phd.system_type = static_cast<SystemType>(system_type);
 
 
@@ -701,6 +724,10 @@ export namespace PHD_20601 {
             // OCTET STRING
             // Expecting 16 bit encoding length then system id bytes
             std::uint16_t system_id_length = (static_cast<std::uint16_t>(buffer[34]) << 8) | buffer[35];
+
+            if (system_id_length > buffer.size() - 46) {
+                return std::nullopt;
+            }
 
             for (int i = 0; i < system_id_length; i++) {
                 apdu.phd.system_id.push_back(buffer[36 + i]);
@@ -769,6 +796,26 @@ export namespace PHD_20601 {
             std::uint16_t option_list_length =
                     buffer[36 + system_id_length + 8] << 8 | buffer[
                         36 + system_id_length + 9];
+
+            const std::size_t option_start = 46 + system_id_length;
+            if (option_list_length != buffer.size() - option_start) {
+                return std::nullopt;
+            }
+            std::size_t option_offset = option_start;
+            for (std::uint16_t i = 0; i < option_list_count; ++i) {
+                if (buffer.size() - option_offset < 4) {
+                    return std::nullopt;
+                }
+                const std::size_t value_length = (buffer[option_offset + 2] << 8) | buffer[option_offset + 3];
+                option_offset += 4;
+                if (value_length > buffer.size() - option_offset) {
+                    return std::nullopt;
+                }
+                option_offset += value_length;
+            }
+            if (option_offset != buffer.size()) {
+                return std::nullopt;
+            }
 
             // if (option_list_length != 0) {
             //     std::cerr << "Unexpected option list length: " << static_cast<int>(option_list_length) << '\n';
@@ -1392,40 +1439,40 @@ export namespace PHD_20601 {
                     // - segm-evt-status SegmEvtStatus
 
                     std::uint16_t segm_instance = buffer[22] << 8 | buffer[23];
-                    std::cout << "segm-instance: " << segm_instance << '\n';
+                    //std::cout << "segm-instance: " << segm_instance << '\n';
                     apdu.data_apdu.segment_data_event.segm_data_event_descr.segm_instance = segm_instance;
                     std::uint32_t segm_evt_entry_index = buffer[24] << 24 | buffer[25] << 16 | buffer[26] << 8 | buffer[27];
-                    std::cout << "segm-evt-entry-index: " << segm_evt_entry_index << '\n';
+                    //std::cout << "segm-evt-entry-index: " << segm_evt_entry_index << '\n';
                     apdu.data_apdu.segment_data_event.segm_data_event_descr.segm_evt_entry_index = segm_evt_entry_index;
                     std::uint32_t segm_evt_entry_count = buffer[28] << 24 | buffer[29] << 16 | buffer[30] << 8 | buffer[31];
-                    std::cout << "segm-evt-entry-count: " << segm_evt_entry_count << '\n';
+                    //std::cout << "segm-evt-entry-count: " << segm_evt_entry_count << '\n';
                     apdu.data_apdu.segment_data_event.segm_data_event_descr.segm_evt_entry_count = segm_evt_entry_count;
                     std::uint16_t segm_evt_status = buffer[32] << 8 | buffer[33];
-                    std::cout << "segm-evt-status: " << std::bitset<16>(helpers::reverse_bits(segm_evt_status)).to_string() << '\n';
+                    //std::cout << "segm-evt-status: " << std::bitset<16>(helpers::reverse_bits(segm_evt_status)).to_string() << '\n';
                     apdu.data_apdu.segment_data_event.segm_data_event_descr.segm_evt_status = std::bitset<16>(helpers::reverse_bits(segm_evt_status));
 
                     // segm-data-event-entries OCTET STRING
                     std::uint16_t segm_data_event_entries_length = (static_cast<std::uint16_t>(buffer[34]) << 8) | buffer[35];
-                    std::cout << "segm_data_event_entries_length: " << segm_data_event_entries_length << '\n';
+                    //std::cout << "segm_data_event_entries_length: " << segm_data_event_entries_length << '\n';
 
-                    for (int i = 0; i < segm_evt_entry_count; i++) {
-                        std::cout << "TS: " << '\n';
-                        std::cout << " -- year: " << helpers::bcd_to_int(buffer[36 + (i * 12)]) << helpers::bcd_to_int(buffer[37 + (i * 12)]) << '\n';
-                        std::cout << " -- month: " << helpers::bcd_to_int(buffer[38 + (i * 12)])<< '\n';
-                        std::cout << " -- day: " << helpers::bcd_to_int(buffer[39 + (i * 12)])<< '\n';
-                        std::cout << " -- hour: " << helpers::bcd_to_int(buffer[40 + (i * 12)])<< '\n';
-                        std::cout << " -- minute: " << helpers::bcd_to_int(buffer[41 + (i * 12)])<< '\n';
-                        std::cout << " -- second: " << helpers::bcd_to_int(buffer[42 + (i * 12)])<< '\n';
-                        std::cout << " -- sec-fractions: " << helpers::bcd_to_int(buffer[43 + (i * 12)])<< '\n';
-                        std::cout << "Measurement: " << '\n';
-                        std::cout << " -- value: " << std::fixed << std::setprecision(1) << (helpers::sfloat_to_float(buffer[44 + (i * 12)] << 8 | buffer[45 + (i * 12)]) / 18.016) << '\n';
-                        std::cout << " -- state: " << static_cast<std::uint16_t>(buffer[46 + (i * 12)] << 8 | buffer[47 + (i * 12)]) << '\n';
-                    }
+                    // for (int i = 0; i < segm_evt_entry_count; i++) {
+                    //     std::cout << "TS: " << '\n';
+                    //     std::cout << " -- year: " << helpers::bcd_to_int(buffer[36 + (i * 12)]) << helpers::bcd_to_int(buffer[37 + (i * 12)]) << '\n';
+                    //     std::cout << " -- month: " << helpers::bcd_to_int(buffer[38 + (i * 12)])<< '\n';
+                    //     std::cout << " -- day: " << helpers::bcd_to_int(buffer[39 + (i * 12)])<< '\n';
+                    //     std::cout << " -- hour: " << helpers::bcd_to_int(buffer[40 + (i * 12)])<< '\n';
+                    //     std::cout << " -- minute: " << helpers::bcd_to_int(buffer[41 + (i * 12)])<< '\n';
+                    //     std::cout << " -- second: " << helpers::bcd_to_int(buffer[42 + (i * 12)])<< '\n';
+                    //     std::cout << " -- sec-fractions: " << helpers::bcd_to_int(buffer[43 + (i * 12)])<< '\n';
+                    //     std::cout << "Measurement: " << '\n';
+                    //     std::cout << " -- value: " << std::fixed << std::setprecision(1) << (helpers::sfloat_to_float(buffer[44 + (i * 12)] << 8 | buffer[45 + (i * 12)]) / 18.016) << '\n';
+                    //     std::cout << " -- state: " << static_cast<std::uint16_t>(buffer[46 + (i * 12)] << 8 | buffer[47 + (i * 12)]) << '\n';
+                    // }
 
                     std::uint16_t segm_data_event_entries_offset = 36;
                     std::vector<std::uint8_t> segm_data_event_entries{};
                     segm_data_event_entries.insert(segm_data_event_entries.end(), std::make_move_iterator(buffer.begin() + segm_data_event_entries_offset), std::make_move_iterator(buffer.begin() + segm_data_event_entries_offset + segm_data_event_entries_length));
-                    std::cout << "segm_data_event_entries: " << helpers::vector_to_hex(segm_data_event_entries) << '\n';
+                    //std::cout << "segm_data_event_entries: " << helpers::vector_to_hex(segm_data_event_entries) << '\n';
                     apdu.data_apdu.segment_data_event.segm_data_event_entries = segm_data_event_entries;
 
                 }
@@ -1496,7 +1543,7 @@ export namespace PHD_20601 {
             auto data_buffer = data_apdu.to_bytes();
 
             std::uint16_t apdu_length = data_buffer.size();
-            std::cout << "APDU CHOICE Length: " << apdu_length << '\n';
+            //std::cout << "APDU CHOICE Length: " << apdu_length << '\n';
             buffer.push_back(static_cast<std::uint8_t>(apdu_length >> 8));
             buffer.push_back(static_cast<std::uint8_t>(apdu_length & 0xFF));
 

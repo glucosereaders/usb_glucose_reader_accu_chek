@@ -10,13 +10,6 @@ export module libusb_helpers;
 
 import result_handling;
 
-
-
-//
-// extern "C" {
-// #include <libusb-1.0/libusb.h>
-// }
-
 export namespace libusb_helpers {
     int init_context(libusb_context **ctx) {
         libusb_init_option opts[] = {
@@ -32,13 +25,72 @@ export namespace libusb_helpers {
     }
 
     int open_device(libusb_device_handle **handle, libusb_context *ctx, int VID, int PID) {
-        *handle = libusb_open_device_with_vid_pid(ctx, VID, PID);
-
-        if (!*handle) {
-            libusb_exit(ctx);
-            std::cerr << "Critical: Device not found" << '\n';
-            return -1;
+        *handle = nullptr;
+        libusb_device **list = nullptr;
+        libusb_device *found = nullptr;
+        auto cnt = libusb_get_device_list(ctx, &list);
+        if (cnt < 0) {
+            std::cerr << "Failed to enumerate USB devices: " << libusb_error_name(static_cast<int>(cnt)) << '\n';
+            return static_cast<int>(cnt);
         }
+
+        int err = 0;
+        libusb_device_descriptor desc{};
+
+        for (decltype(cnt) i = 0; i < cnt; i++) {
+            libusb_device *device = list[i];
+
+            int status = libusb_get_device_descriptor(device, &desc);
+            if (status == LIBUSB_SUCCESS && desc.idVendor == VID && desc.idProduct == PID) {
+                found = device;
+                std::cout << "Device found: vendor id: " << desc.idVendor << ", product id: " << desc.idProduct << '\n';
+                break;
+            }
+        }
+
+        // open device
+        if (found) {
+            err = libusb_open(found, handle);
+            if (err == LIBUSB_SUCCESS) {
+                // ok
+                unsigned char manufacturer[256] = {0};
+                unsigned char product[256] = {0};
+                if (desc.iManufacturer > 0) {
+                    int r = libusb_get_string_descriptor_ascii(
+                        *handle, desc.iManufacturer, manufacturer, sizeof(manufacturer)
+                    );
+                    if (r > 0) {
+                        std::cout << "Manufacturer: ";
+                        std::cout.write(reinterpret_cast<const char *>(manufacturer), r) << '\n';
+                    }
+                }
+
+                // 3. Fetch Product string (if index > 0)
+                if (desc.iProduct > 0) {
+                    int r = libusb_get_string_descriptor_ascii(
+                        *handle, desc.iProduct, product, sizeof(product)
+                    );
+                    if (r > 0) {
+                        std::cout << "Product: ";
+                        std::cout.write(reinterpret_cast<const char *>(product), r) << '\n';
+                    }
+                }
+            } else if (err == LIBUSB_ERROR_ACCESS) {
+                std::cerr << "Device could not be opened. Access denied." << std::endl;
+            } else {
+                std::cerr << "Device could not be opened. Unknown error:" << err << std::endl;
+            }
+        }
+
+        // clean up
+        libusb_free_device_list(list, 1);
+
+        if (!found || !*handle || err != LIBUSB_SUCCESS) {
+            // libusb_exit(ctx); // TODO: consider moving / removing
+            std::cerr << "Device not found or opened, for vendor ID: " << VID << " and product ID: " << PID << '\n';
+            return err != LIBUSB_SUCCESS ? err : LIBUSB_ERROR_NO_DEVICE;
+        }
+
         return LIBUSB_SUCCESS;
     }
 
@@ -51,9 +103,7 @@ export namespace libusb_helpers {
         int result = libusb_set_auto_detach_kernel_driver(handle, 1);
 
         if (result != LIBUSB_SUCCESS) {
-            libusb_close(handle);
-            libusb_exit(ctx);
-            std::cerr << "Critical: Error detaching kernel driver: " << libusb_error_name(result) << '\n';
+            std::cerr << "Error detaching kernel driver: " << libusb_error_name(result) << '\n';
         }
         return result;
     }
@@ -62,18 +112,20 @@ export namespace libusb_helpers {
         const int result = libusb_claim_interface(handle, 0);
 
         if (result != LIBUSB_SUCCESS) {
-            libusb_close(handle);
-            libusb_exit(ctx);
-            std::cerr << "Critical: Error claiming interface: " << libusb_error_name(result) << '\n';
+            std::cerr << "Error claiming interface: " << libusb_error_name(result) << '\n';
         }
         return result;
     }
 
     void cleanup(libusb_device_handle *handle, libusb_context *ctx) {
+        // ignores errors from release and attach
         if (handle != nullptr) {
             libusb_release_interface(handle, 0);
+            libusb_attach_kernel_driver(handle, 0);
             libusb_close(handle);
-            libusb_exit(ctx); // fails if handle is null
+        }
+        if (ctx != nullptr) {
+            libusb_exit(ctx);
         }
     }
 
@@ -109,7 +161,6 @@ export namespace libusb_helpers {
             return Result::FAILURE;
         }
 
-        std::cout << "Transferred " << transferred << " bytes to device." << '\n';
         return Result::OK;
     }
 
@@ -135,7 +186,6 @@ export namespace libusb_helpers {
 
         payload.resize(received);
 
-        std::cout << "Received " << received << " bytes from device." << '\n';
 
         return payload;
     }
