@@ -8,7 +8,10 @@ module;
 #include <format>
 #include <iomanip>
 #include <iostream>
+#include <optional>
 #include <ostream>
+#include <span>
+#include <sstream>
 #include <vector>
 
 export module PHD_20601;

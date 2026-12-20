@@ -4,14 +4,18 @@ module;
 #include <span>
 #include <variant>
 #include <vector>
+#include <libusb.h>
 
 export module libusb_helpers;
 
 import result_handling;
 
-extern "C" {
-#include <libusb-1.0/libusb.h>
-}
+
+
+//
+// extern "C" {
+// #include <libusb-1.0/libusb.h>
+// }
 
 export namespace libusb_helpers {
     int init_context(libusb_context **ctx) {
@@ -39,12 +43,17 @@ export namespace libusb_helpers {
     }
 
     int detach_kernal_driver(libusb_device_handle *handle, libusb_context *ctx) {
+
+        if (libusb_has_capability(LIBUSB_CAP_SUPPORTS_DETACH_KERNEL_DRIVER) == 0) {
+            return LIBUSB_SUCCESS;
+        }
+
         int result = libusb_set_auto_detach_kernel_driver(handle, 1);
 
         if (result != LIBUSB_SUCCESS) {
             libusb_close(handle);
             libusb_exit(ctx);
-            std::cerr << "Critical: Error detaching kernel driver" << libusb_error_name(result) << '\n';
+            std::cerr << "Critical: Error detaching kernel driver: " << libusb_error_name(result) << '\n';
         }
         return result;
     }
@@ -97,7 +106,7 @@ export namespace libusb_helpers {
         if (int res = libusb_bulk_transfer(handle, 0x01, payload.data(), static_cast<int>(payload.size()), &transferred,
                                            5000); res != LIBUSB_SUCCESS) {
             std::cerr << "USB Write Failed: " << libusb_strerror(res) << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         std::cout << "Transferred " << transferred << " bytes to device." << '\n';
@@ -116,7 +125,7 @@ export namespace libusb_helpers {
                                            &received,
                                            timeout); res != LIBUSB_SUCCESS) {
             std::cerr << "USB Read Failed: " << libusb_strerror(res) << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (received == 0) {

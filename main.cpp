@@ -5,9 +5,12 @@
 #include <vector>
 #include <variant>
 
-extern "C" {
-#include <libusb-1.0/libusb.h>
-}
+#include <libusb.h>
+#include <span>
+//
+// extern "C" {
+// #include <libusb-1.0/libusb.h>
+// }
 
 
 import PHD_20601;
@@ -59,30 +62,30 @@ namespace {
         // Validate packet according to 20601
         if (!PHD_20601::validators::packet_has_minium_size(aarq)) {
             std::cerr << "Request packet from device too small" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::packet_has_known_apdu_type(aarq)) {
             std::cerr << "Request packet from device has unknown or invalid APDU type" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::packet_has_valid_reported_length(aarq)) {
             std::cerr << "Request packet from device has invalid reported length" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::packet_has_expected_apdu_type(
             aarq, static_cast<std::uint8_t>(PHD_20601::ApduType::AssociationRequest))) {
             std::cerr << "Request packet from device has unexpected APDU type" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         auto aarq_apdu_result = PHD_20601::AarqApdu::from_bytes(aarq);
 
         if (!aarq_apdu_result.has_value()) {
             std::cerr << "Failed to parse request packet from device" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         const PHD_20601::AarqApdu &request = aarq_apdu_result.value();
@@ -92,94 +95,94 @@ namespace {
         if (!PHD_20601::validators::has_valid_association_version(
             static_cast<std::uint32_t>(request.association_version))) {
             std::cerr << "Request packet from device has invalid association version" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::has_valid_data_proto_id(static_cast<std::uint16_t>(request.data_proto_id))) {
             std::cerr << "Request packet from device has invalid data proto id" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::has_valid_protocol_version(
             static_cast<std::uint32_t>(request.phd.protocol_version))) {
             std::cerr << "Request packet from device has invalid protocol version" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::has_valid_encoding_rules(
             PHD_20601::helpers::reverse_bits(static_cast<std::uint16_t>(request.phd.encoding_rules.to_ulong())))) {
             std::cerr << "Request packet from device has invalid encoding rules" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::has_valid_nomenclature_version(
             static_cast<std::uint32_t>(request.phd.nomenclature_version))) {
             std::cerr << "Request packet from device has invalid nomenclature version" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::has_valid_functional_units(
             PHD_20601::helpers::reverse_bits(static_cast<std::uint16_t>(request.phd.functional_units.to_ulong())))) {
             std::cerr << "Request packet from device has invalid functional units" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::has_valid_system_type(static_cast<std::uint32_t>(request.phd.system_type))) {
             std::cerr << "Request packet from device has invalid system type" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::has_valid_system_id(request.phd.system_id)) {
             std::cerr << "Request packet from device has invalid system id" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
 
         // validate apdu according to 10417
         if (!PHD_10417::validators::has_valid_association_version(request)) {
             std::cerr << "Request packet from device has invalid association version" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_10417::validators::has_valid_data_proto_id(request)) {
             std::cerr << "Request packet from device has invalid data protocol id" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_10417::validators::has_valid_protocol_version(request)) {
             std::cerr << "Request packet from device has invalid protocol version" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
 
         if (!PHD_10417::validators::has_valid_encoding_rules(request)) {
             std::cerr << "Request packet from device has invalid encoding rules" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_10417::validators::has_valid_nomenclature_version(request)) {
             std::cerr << "Request packet from device has invalid nomenclature version" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_10417::validators::has_valid_functional_units(request)) {
             std::cerr << "Request packet from device has invalid functional units" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_10417::validators::has_valid_system_type(request)) {
             std::cerr << "Request packet from device has invalid system type" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_10417::validators::has_valid_data_req_modes(request)) {
             std::cerr << "Request packet from device has invalid data request modes" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_10417::validators::has_valid_data_req_mode_count(request)) {
             std::cerr << "Request packet from device has invalid data" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         result.config_id = static_cast<std::uint16_t>(request.phd.config_id);
@@ -256,23 +259,23 @@ namespace {
         // Validate packet according to 20601
         if (!PHD_20601::validators::packet_has_minium_size(rx_buf)) {
             std::cerr << "Packet from device too small" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::packet_has_known_apdu_type(rx_buf)) {
             std::cerr << "Packet from device has unknown or invalid APDU type" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::packet_has_valid_reported_length(rx_buf)) {
             std::cerr << "Packet from device has invalid reported length" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::packet_has_expected_apdu_type(
             rx_buf, static_cast<std::uint8_t>(PHD_20601::ApduType::PresentationAPDU))) {
             std::cerr << "Packet from device has unexpected APDU type" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         auto prst_result = PHD_20601::PrstApdu::from_bytes(rx_buf);
@@ -289,94 +292,94 @@ namespace {
         if (!PHD_20601::validators::has_valid_association_version(
             static_cast<std::uint32_t>(configReport.association_version))) {
             std::cerr << "Request packet from device has invalid association version" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::has_valid_data_proto_id(static_cast<std::uint16_t>(configReport.data_proto_id))) {
             std::cerr << "Request packet from device has invalid data proto id" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::has_valid_protocol_version(
             static_cast<std::uint32_t>(configReport.phd.protocol_version))) {
             std::cerr << "Request packet from device has invalid protocol version" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::has_valid_encoding_rules(
             PHD_20601::helpers::reverse_bits(static_cast<std::uint16_t>(configReport.phd.encoding_rules.to_ulong())))) {
             std::cerr << "Request packet from device has invalid encoding rules" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::has_valid_nomenclature_version(
             static_cast<std::uint32_t>(configReport.phd.nomenclature_version))) {
             std::cerr << "Request packet from device has invalid nomenclature version" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::has_valid_functional_units(
             PHD_20601::helpers::reverse_bits(static_cast<std::uint16_t>(configReport.phd.functional_units.to_ulong())))) {
             std::cerr << "Request packet from device has invalid functional units" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::has_valid_system_type(static_cast<std::uint32_t>(configReport.phd.system_type))) {
             std::cerr << "Request packet from device has invalid system type" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_20601::validators::has_valid_system_id(configReport.phd.system_id)) {
             std::cerr << "Request packet from device has invalid system id" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
 
         // validate apdu according to 10417
         if (!PHD_10417::validators::has_valid_association_version(configReport)) {
             std::cerr << "Request packet from device has invalid association version" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_10417::validators::has_valid_data_proto_id(configReport)) {
             std::cerr << "Request packet from device has invalid data protocol id" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_10417::validators::has_valid_protocol_version(configReport)) {
             std::cerr << "Request packet from device has invalid protocol version" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
 
         if (!PHD_10417::validators::has_valid_encoding_rules(configReport)) {
             std::cerr << "Request packet from device has invalid encoding rules" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_10417::validators::has_valid_nomenclature_version(configReport)) {
             std::cerr << "Request packet from device has invalid nomenclature version" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_10417::validators::has_valid_functional_units(configReport)) {
             std::cerr << "Request packet from device has invalid functional units" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_10417::validators::has_valid_system_type(configReport)) {
             std::cerr << "Request packet from device has invalid system type" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_10417::validators::has_valid_data_req_modes(configReport)) {
             std::cerr << "Request packet from device has invalid data request modes" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 
         if (!PHD_10417::validators::has_valid_data_req_mode_count(configReport)) {
             std::cerr << "Request packet from device has invalid data" << '\n';
-            return Result::ERROR;
+            return Result::FAILURE;
         }
 */
         return event_report;

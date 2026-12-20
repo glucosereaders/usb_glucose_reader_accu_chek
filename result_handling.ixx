@@ -6,7 +6,7 @@ export module result_handling;
 
 export enum class Result : std::uint8_t {
     OK,
-    ERROR,
+    FAILURE,
     NO_DATA_READ,
 };
 
