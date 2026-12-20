@@ -1,4 +1,4 @@
-# usb_glucose_reader_accu_chek_linux
+# usb_glucose_reader_accu_chek
 Read glucose measurements from Roche Accu-Chek Guide Me using a USB connection on Linux or Windows.
 
 The Roche Accu-Chek Guide Me device implements the ISO/IEEE 11073 standard with device specialisation Glucose meter.
@@ -13,7 +13,7 @@ To build:
 
 Project uses C++20 modules:
 
-- need ninja (for C++ module scanning)
+- need ninja (for C++ module scanning), on Linux
 - need cmake (>= 3.28)
 - libusb and argh are fetched by CMake
 
